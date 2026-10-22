@@ -1,0 +1,198 @@
+/* Glass Breath Calm — HUD styles (600x600). High contrast, big text, keyboard/tap. */
+:root {
+  --bg: #0B1B2B;
+  --surface: #152843;
+  --accent: #7DD3FC;
+  --text: #F4F7EE;
+  --muted: #9AA7B8;
+  --positive: #4ADE80;
+  --negative: #F87171;
+  --border: #2C3A5E;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-rounded, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body { max-width: 600px; margin: 0 auto; }
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+header .brand { font-size: 16px; font-weight: 700; }
+header .brand span { color: var(--accent); }
+header .clock { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+main {
+  padding: 12px 18px;
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* Setup row: pattern + rounds */
+.setup {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.setup > span {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+select, .stepper-control {
+  flex: 1;
+  background: var(--surface);
+  color: var(--text);
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+  padding: 9px 8px;
+  outline: none;
+}
+select:focus, .stepper-control:focus { border-color: var(--accent); }
+
+/* Pattern button group (large tap targets) */
+.patterns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.patterns button {
+  flex: 1 0 46%;
+  max-width: 280px;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 11px 0;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.patterns button[aria-pressed="true"],
+.patterns button.selected {
+  border-color: var(--accent);
+  background: rgba(125, 211, 252, .12);
+  color: var(--accent);
+}
+
+/* Big phase label */
+.phase-label {
+  font-size: clamp(24px, 7vw, 44px);
+  font-weight: 700;
+  color: var(--accent);
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Big countdown number */
+.breath-count {
+  font-size: 150px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--text);
+}
+
+.round-line {
+  color: var(--muted);
+  font-size: 15px;
+  min-height: 20px;
+}
+
+/* Progress bar (subtle) */
+.progress-wrap {
+  width: 100%;
+  height: 5px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.progress {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 250ms linear;
+}
+
+/* Controls */
+.controls {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin: 6px 0 10px;
+}
+button.control {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 700;
+  padding: 16px 0;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+button.control:active { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #0B1B2B; border-color: var(--accent); }
+button.primary:active { filter: brightness(1.1); }
+button.danger { color: var(--negative); border-color: var(--negative); }
+
+.status-line {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 18px;
+  padding: 0 8px;
+  word-break: break-word;
+}
+
+.disclaimer {
+  margin: 8px 16px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  opacity: .8;
+}
+
+/* Reduced motion: no transitions/animations, instant updates. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

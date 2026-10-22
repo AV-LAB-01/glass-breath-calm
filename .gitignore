@@ -1,0 +1,35 @@
+# secrets — never track
+.env
+.env.*
+!.env.example
+CREDENTIALS.md
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# deps / generated
+node_modules/
+dist/
+.cache/
+.next/
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Unreal stub folders (not the product)
+v101*/
+v201*/
+v301*/
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+*.uproject
+
+# logs
+*.log
+npm-debug.log*

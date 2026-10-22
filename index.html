@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="mrbd-web-app-capable" content="yes">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glass Breath Calm — Guided Breathing</title>
+<meta name="description" content="Guided breathing (4-7-8, box, resonant, extended exhale) with a calm HUD. Not a medical device.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#7DD3FC">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">BREATH <span>CALM</span></div>
+  <div class="clock" id="clock" aria-live="polite">--:--</div>
+</header>
+
+<main>
+  <!-- Rounds selector -->
+  <div class="setup" id="roundsRow">
+    <span>Rounds</span>
+    <div class="stepper-control" id="roundsWrap" style="display:flex;align-items:center;gap:10px;justify-content:center">
+      <button id="roundsDec" class="control" style="flex:0 0 48px;font-size:24px" type="button" aria-label="Fewer rounds">−</button>
+      <span id="roundsVal" style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">5</span>
+      <button id="roundsInc" class="control" style="flex:0 0 48px;font-size:24px" type="button" aria-label="More rounds">+</button>
+    </div>
+  </div>
+
+  <!-- Pattern selector -->
+  <div class="patterns" role="group" aria-label="Breathing pattern">
+    <button id="pat-478"   data-pattern="4-7-8"      aria-pressed="false">4-7-8</button>
+    <button id="pat-box"   data-pattern="box"        aria-pressed="false">Box</button>
+    <button id="pat-res"   data-pattern="resonant"   aria-pressed="false">Resonant</button>
+    <button id="pat-ext"   data-pattern="extended"   aria-pressed="false">Extended Exhale</button>
+  </div>
+
+  <!-- Breathing HUD -->
+  <div class="phase-label" id="phaseLabel" aria-live="polite">Inhale</div>
+  <div class="breath-count" id="breathCount" aria-live="polite">4</div>
+  <div class="round-line" id="roundLine">Round 1 of 5</div>
+
+  <div class="progress-wrap" aria-hidden="true"><div class="progress" id="progressBar"></div></div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button id="startBtn" class="control primary" type="button">START</button>
+    <button id="resetBtn" class="control danger" type="button">RESET</button>
+  </div>
+
+  <div class="status-line" id="statusLine">Select a pattern and tap START. Space starts/pauses.</div>
+</main>
+
+<p class="disclaimer" id="disclaimer">General wellness guide · not medical advice · nothing leaves your device</p>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+  var APP = "glass-breath-calm";
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // Reference to the patterns exposed by app.js (UMD). In the browser the
+  // module attaches itself to window.BreathCalm.
+  var BC = (typeof window !== "undefined" && window.BreathCalm) || null;
+  var PATTERNS_LOCAL = BC ? BC.PATTERNS : {};
+
+  // M2: reduced-motion + TTS/chime cue seams (BC helpers from app.js).
+  var RMMQ = (typeof window !== "undefined" && window.matchMedia) ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  if (BC && BC.prefersReducedMotion(RMMQ)) { document.documentElement.classList.add(BC.reducedMotionClass(true)); }
+  var synth = (typeof window !== "undefined" && window.speechSynthesis) ? window.speechSynthesis : null;
+  function speakCue(label) {
+    if (!synth || !BC) return;
+    var cue = BC.cueForPhase(label);
+    if (!cue.text) return;
+    try {
+      var u = new SpeechSynthesisUtterance(cue.text);
+      u.rate = 0.9;
+      synth.cancel(); synth.speak(u);
+    } catch (e) { /* speech not available */ }
+  }
+
+  // --- State ------------------------------------------------------------
+  var state = {
+    pattern: "4-7-8",
+    rounds: 5,
+    stepper: null,
+    tickHandle: 0,
+    lastCue: null,
+    chimeTimes: []
+  };
+  if (store) {
+    try {
+      var s = JSON.parse(store.getItem("breath-calm-v1") || "null");
+      if (s) {
+        if (Object.prototype.hasOwnProperty.call(PATTERNS_LOCAL, s.pattern)) state.pattern = s.pattern;
+        if (s.rounds != null && BC) state.rounds = BC.clampRounds(s.rounds);
+      }
+    } catch (e) { /* ignore corrupt storage */ }
+  }
+
+  function save() {
+    if (store) {
+      try { store.setItem("breath-calm-v1", JSON.stringify({ pattern: state.pattern, rounds: state.rounds })); } catch (e) {}
+    }
+  }
+
+  // --- Clock ------------------------------------------------------------
+  function updateClock() {
+    var d = new Date();
+    $("clock").textContent = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // --- Render -----------------------------------------------------------
+  function render() {
+    var stepper = state.stepper;
+    var phaseLabel = $("phaseLabel");
+    var breathCount = $("breathCount");
+    var roundLine = $("roundLine");
+    var progressBar = $("progressBar");
+    var statusLine = $("statusLine");
+
+    if (!stepper) {
+      // Idle setup state
+      var pat = BC ? BC.getPattern(state.pattern) : null;
+      phaseLabel.textContent = pat ? pat.name : "Breath Calm";
+      breathCount.textContent = "—";
+      roundLine.textContent = "Round — of " + state.rounds;
+      progressBar.style.width = "0%";
+      statusLine.textContent = "Select a pattern and rounds, then tap START. Space starts/pauses.";
+      return;
+    }
+
+    var cur = stepper.current();
+    var prog = stepper.progress();
+    if (stepper.status === "running" && !stepper.isComplete() && cur && cur.phase && cur.index !== state.lastCue) {
+      state.lastCue = cur.index;
+      speakCue(cur.phase.label);
+    }
+
+    if (stepper.status === "complete" || stepper.isComplete()) {
+      phaseLabel.textContent = "Done";
+      breathCount.textContent = "0";
+      roundLine.textContent = "Round " + prog.round + " of " + prog.roundTotal;
+      progressBar.style.width = "100%";
+      statusLine.textContent = "Session complete. Well done. Tap RESET to begin again.";
+      return;
+    }
+
+    if (stepper.status === "paused") {
+      breathCount.textContent = BC.countdownNumber(cur.remaining);
+      phaseLabel.textContent = cur.phase.label;
+      statusLine.textContent = "Paused. Tap START to resume.";
+    } else {
+      breathCount.textContent = BC.countdownNumber(cur.remaining);
+      phaseLabel.textContent = cur.phase.label;
+      statusLine.textContent = "";
+    }
+
+    roundLine.textContent = "Round " + cur.round + " of " + prog.roundTotal;
+    var pct = Math.round(prog.fraction * 100);
+    progressBar.style.width = pct + "%";
+  }
+
+  // --- Ticking ----------------------------------------------------------
+  var TICK_MS = 120;
+
+  function onTick() {
+    if (!state.stepper || !BC) return;
+    state.stepper.update();
+    render();
+    if (state.stepper.isComplete()) {
+      stopTick();
+      refreshStartBtn();
+      cancelCue();
+    }
+  }
+
+  function startTick() {
+    if (state.tickHandle) return; // already ticking
+    state.tickHandle = setInterval(onTick, TICK_MS);
+    onTick(); // render immediately
+  }
+
+  function stopTick() {
+    if (state.tickHandle) {
+      clearInterval(state.tickHandle);
+      state.tickHandle = 0;
+    }
+  }
+
+  // --- Actions ----------------------------------------------------------
+  function ensureStepper() {
+    if (!BC) { render(); return; }
+    if (!state.stepper || state.stepper.session.patternKey !== state.pattern || state.stepper.session.rounds !== state.rounds) {
+      state.stepper = BC.createStepper(state.pattern, state.rounds);
+      state.chimeTimes = BC.chimeSchedule(BC.getPattern(state.pattern));
+    }
+  }
+
+  function refreshStartBtn() {
+    var btn = $("startBtn");
+    if (!state.stepper) { btn.textContent = "START"; return; }
+    if (state.stepper.status === "running") { btn.textContent = "PAUSE"; }
+    else { btn.textContent = "START"; }
+  }
+
+  function toggleStart() {
+    ensureStepper();
+    if (!BC || !state.stepper) return;
+    if (state.stepper.status === "running") {
+      state.stepper.pause();
+      cancelCue();
+      stopTick();
+      $("statusLine").textContent = "Paused. Tap START to resume.";
+    } else {
+      if (state.stepper.status === "complete") state.stepper.reset();
+      state.lastCue = null;
+      state.stepper.start();
+      startTick();
+    }
+    refreshStartBtn();
+    render();
+  }
+
+  function cancelCue() {
+    try { if (synth) synth.cancel(); } catch (e) {}
+  }
+
+  function resetAll() {
+    stopTick();
+    cancelCue();
+    state.lastCue = null;
+    if (state.stepper && BC) { state.stepper.reset(); }
+    state.stepper = null;
+    refreshStartBtn();
+    render();
+  }
+
+  function selectPattern(key) {
+    if (!Object.prototype.hasOwnProperty.call(PATTERNS_LOCAL, key)) return;
+    resetAll();
+    state.pattern = key;
+    syncPatternButtons();
+    save();
+    render();
+  }
+
+  function syncPatternButtons() {
+    var i, btn, sel;
+    for (i = 0; i < 4; i++) {
+      btn = document.getElementById("pat-" + ["478", "box", "res", "ext"][i]);
+      sel = ["4-7-8", "box", "resonant", "extended"][i] === state.pattern;
+      if (btn) { btn.setAttribute("aria-pressed", sel); if (sel) btn.classList.add("selected"); else btn.classList.remove("selected"); }
+    }
+  }
+
+  function setRounds(n) {
+    resetAll();
+    state.rounds = BC.clampRounds(n);
+    $("roundsVal").textContent = state.rounds;
+    save();
+    render();
+  }
+
+  // --- Bind events ------------------------------------------------------
+  $("startBtn").addEventListener("click", toggleStart);
+  $("resetBtn").addEventListener("click", resetAll);
+
+  var pkeys = ["4-7-8", "box", "resonant", "extended"];
+  var pid = ["pat-478", "pat-box", "pat-res", "pat-ext"];
+  var i;
+  for (i = 0; i < 4; i++) {
+    (function (k) {
+      document.getElementById(pid[i]).addEventListener("click", function () { selectPattern(k); });
+    })(pkeys[i]);
+  }
+
+  $("roundsInc").addEventListener("click", function () { setRounds(state.rounds + 1); });
+  $("roundsDec").addEventListener("click", function () { setRounds(state.rounds - 1); });
+
+  // Keyboard: Space toggles start/pause, Escape resets. Enter/arrow keys on
+  // focused controls fire natively; Space/Enter on bare document start/pause.
+  document.addEventListener("keydown", function (e) {
+    var tag = e.target.tagName;
+    if (e.key === " " || e.key === "Enter") {
+      if (tag === "BUTTON" || tag === "SELECT") return; // let native click handle it
+      e.preventDefault();
+      toggleStart();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      resetAll();
+    }
+  });
+
+  // Protocol bridge: respond to remote ping from the companion/extension over
+  // BroadcastChannel 'av-glass' (read-only reference). No state changes beyond
+  // acknowledging status, so testing stays local-first.
+  function bindProtocol() {
+    if (typeof window === "undefined") return;
+    if (!window.BroadcastChannel) return;
+    var ch;
+    try { ch = new BroadcastChannel("av-glass"); } catch (e) { return; }
+    ch.onmessage = function (ev) {
+      var m = ev.data;
+      if (!m || m.v !== 1) return;
+      if (m.app !== APP && m.app !== "*") return;
+      if (m.cmd === "ping") {
+        try {
+          ch.postMessage({
+            v: 1, id: "pong_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+            source: "hud", app: APP, cmd: "pong",
+            pin: m.pin || "", timestamp: Date.now(),
+            payload: { status: state.stepper ? state.stepper.status : "idle", phase: state.stepper ? state.stepper.current().phase.label : "" }
+          });
+        } catch (_) {}
+      }
+    };
+  }
+
+  // --- Init -------------------------------------------------------------
+  syncPatternButtons();
+  $("roundsVal").textContent = state.rounds;
+  refreshStartBtn();
+  render();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(function () { /* offline-only; fine */ });
+  }
+  bindProtocol();
+})();
+</script>
+</body>
+</html>
